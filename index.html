@@ -1,124 +1,61 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Manaber BH — Live Stream</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bathoth — Listen Live</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: system-ui, -apple-system, sans-serif;
-    background: #121418;
-    color: #e8eaed;
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 1rem;
-  }
-  .card {
-    background: #1c1f26;
-    border: 1px solid #2a2e37;
-    border-radius: 16px;
-    padding: 2rem;
-    width: 100%;
-    max-width: 420px;
-    text-align: center;
-    box-shadow: 0 8px 30px rgba(0,0,0,.4);
-  }
-  h1 { font-size: 1.4rem; font-weight: 600; margin-bottom: .25rem; }
-  .sub { color: #9aa0a6; font-size: .85rem; margin-bottom: 1.5rem; }
-  .status {
-    display: inline-flex;
-    align-items: center;
-    gap: .5rem;
-    padding: .4rem 1rem;
-    border-radius: 999px;
-    font-size: .9rem;
-    font-weight: 600;
-    margin-bottom: 1.5rem;
-  }
-  .dot { width: 10px; height: 10px; border-radius: 50%; }
-  .online  { background: rgba(52,168,83,.15); color: #4caf50; }
-  .online .dot { background: #4caf50; box-shadow: 0 0 8px #4caf50; animation: pulse 1.5s infinite; }
-  .offline { background: rgba(234,67,53,.15); color: #ef5350; }
-  .offline .dot { background: #ef5350; }
-  .checking { background: rgba(251,188,4,.12); color: #fbc02d; }
-  .checking .dot { background: #fbc02d; }
-  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
-  audio { width: 100%; outline: none; }
-  audio::-webkit-media-controls-panel { background: #2a2e37; }
-  .hint { margin-top: 1.25rem; font-size: .75rem; color: #6b7280; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+         background: #0b0b0d; color: #e4e4e7;
+         font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { text-align: center; padding: 2rem; }
+  h1 { font-size: 1.25rem; font-weight: 600; margin: 0 0 .5rem; }
+  #status { font-size: .85rem; color: #71717a; margin: 0 0 1.5rem; }
+  #status.live { color: #4ade80; }
+  #status.live::before { content: "● "; }
+  audio { display: block; width: min(320px, 80vw); }
 </style>
 </head>
 <body>
-  <div class="card">
-    <h1>Manaber BH</h1>
-    <p class="sub">Live Audio Stream</p>
-
-    <div id="status" class="status checking">
-      <span class="dot"></span><span id="statusText">Checking…</span>
-    </div>
-
-    <audio id="player" controls preload="none"
-           src="https://stream.msdr.io/manaberbh"></audio>
-
-    <p class="hint" id="hint">Press play to listen live</p>
-  </div>
+<main>
+  <h1>Bathoth — Live Stream</h1>
+  <p id="status">Checking…</p>
+  <audio id="player" controls preload="none"></audio>
+</main>
 
 <script>
-const STREAM_URL  = 'https://stream.msdr.io/manaberbh';
-const STATUS_URL  = 'https://stream.msdr.io/status-json.xsl';
-const ONLINE_POLL = 30000;  // re-check every 30s when online
-const OFFLINE_POLL = 10000; // re-check every 10s when offline
+// The only line you need to change:
+const STREAM_URL = 'https://stream.msdr.io/manaberbh';
 
-const statusEl   = document.getElementById('status');
-const statusText = document.getElementById('statusText');
-const hint       = document.getElementById('hint');
-const player     = document.getElementById('player');
+const player = document.getElementById('player');
+const statusEl = document.getElementById('status');
+player.src = STREAM_URL;
 
-let pollTimer = null;
+const statusUrl = STREAM_URL.replace(/[^/]+$/, '') + 'status-json.xsl';
+const mount = STREAM_URL.slice(STREAM_URL.lastIndexOf('/'));
 
-function setStatus(state, text) {
-  statusEl.className = 'status ' + state;
-  statusText.textContent = text;
-  hint.textContent = state === 'online'
-    ? 'Press play to listen live'
-    : state === 'offline'
-      ? 'Stream is offline — checking again every 10 seconds…'
-      : 'Checking stream status…';
-}
-
-async function checkStatus() {
-  let online = false;
+async function refreshStatus() {
   try {
-    const res = await fetch(STATUS_URL, { cache: 'no-store' });
-    const data = await res.json();
-    let sources = data?.icestats?.source;
-    if (sources) {
-      if (!Array.isArray(sources)) sources = [sources];
-      online = sources.some(s =>
-        (s.listenurl || '').replace(/\/$/, '').endsWith('/manaberbh'));
-    }
-  } catch (e) {
-    online = false;
+    const res = await fetch(statusUrl, { cache: 'no-store' });
+    const src = (await res.json())?.icestats?.source;
+    const list = Array.isArray(src) ? src : src ? [src] : [];
+    const onAir = list.some(s => typeof s.listenurl === 'string' && s.listenurl.endsWith(mount));
+    statusEl.textContent = onAir ? 'On air — press play' : 'Offline right now';
+    statusEl.classList.toggle('live', onAir);
+  } catch {
+    statusEl.textContent = '';
+    statusEl.classList.remove('live');
   }
-  setStatus(online ? 'online' : 'offline', online ? 'Online' : 'Offline');
-  scheduleNext(online);
 }
 
-function scheduleNext(online) {
-  clearTimeout(pollTimer);
-  pollTimer = setTimeout(checkStatus, online ? ONLINE_POLL : OFFLINE_POLL);
-}
-
-// If the stream dies mid-playback, reflect it immediately
 player.addEventListener('error', () => {
-  setStatus('offline', 'Offline');
-  scheduleNext(false);
+  if (!player.src) return;
+  statusEl.textContent = 'Cannot play — the stream is offline or this browser does not support Ogg/Opus.';
+  statusEl.classList.remove('live');
 });
 
-checkStatus();
+refreshStatus();
+setInterval(refreshStatus, 10000);
 </script>
 </body>
 </html>
